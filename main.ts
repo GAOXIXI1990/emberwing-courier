@@ -1,31 +1,36 @@
-// Emberwing Courier hand-in program (Node 22, standard library only).
+// Emberwing Courier — hand-in entrypoint for Node 22.
 //
-// The game itself is the static site under game/ — index.html, style.css and
-// three ES modules, no build step and no network. This program copies game/
-// and screenshots/ beside it into /output (MAKEFUN_OUTPUT_DIR outside the
-// grader) and writes /output/dossier.json with the vendored make.fun
-// library, which is the summary the judge reads.
+// The playable game is the dependency-free static site in game/.
+// Running this file stages that site plus the screenshots into the
+// output folder, then asks the vendored make.fun helper to build
+// dossier.json, the compact summary the judges score from.
 //
-// Local check:  mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
+// Try it locally with:
+//   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
 
 import { cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildDossier, DossierError, type DossierCaps } from './vendor/makefun-game.ts';
 
-const here = fileURLToPath(new URL('.', import.meta.url));
-const out = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
+const rootDir = fileURLToPath(new URL('.', import.meta.url));
+const outputDir = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
 
-mkdirSync(out, { recursive: true });
-cpSync(join(here, 'game'), join(out, 'game'), { recursive: true });
-mkdirSync(join(out, 'screenshots'), { recursive: true });
-if (existsSync(join(here, 'screenshots'))) {
-  cpSync(join(here, 'screenshots'), join(out, 'screenshots'), { recursive: true });
+function stageFolder(name: string): void {
+  const from = join(rootDir, name);
+  if (!existsSync(from)) return;
+  cpSync(from, join(outputDir, name), { recursive: true });
 }
 
-// Caps mirror the scorer's: at most 4 screenshots of 256 KiB each, a bounded
-// game/ tree, and a dossier text budget the judge view is built from.
-const caps: DossierCaps = {
+mkdirSync(outputDir, { recursive: true });
+stageFolder('game');
+stageFolder('screenshots');
+
+// Mirror the scorer's limits so an oversized hand-in fails here,
+// on this machine, instead of after the entry has been counted:
+// four screenshots at 256 KiB apiece, a bounded game tree, and a
+// text budget for the dossier the judge view is rendered from.
+const limits: DossierCaps = {
   text_max_bytes: 163840,
   screenshots: { max: 4, max_bytes: 262144 },
   game_max_files: 993,
@@ -34,11 +39,11 @@ const caps: DossierCaps = {
 };
 
 try {
-  const dossier = buildDossier(out, caps);
-  writeFileSync(join(out, 'dossier.json'), dossier);
-  console.log(`Emberwing Courier: dossier written (${dossier.length} bytes)`);
-} catch (err) {
-  if (!(err instanceof DossierError)) throw err;
-  console.error(`main.ts: no dossier.json written: ${err.message}`);
+  const dossierText = buildDossier(outputDir, limits);
+  writeFileSync(join(outputDir, 'dossier.json'), dossierText);
+  console.log(`Emberwing Courier dossier ready: ${dossierText.length} bytes`);
+} catch (error) {
+  if (!(error instanceof DossierError)) throw error;
+  console.error(`dossier build failed: ${error.message}`);
   process.exitCode = 1;
 }
